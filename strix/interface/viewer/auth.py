@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import json
+import os
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
@@ -107,6 +108,10 @@ def is_verified() -> bool:
     forever, keeping the local gate in step with the relay (which rejects an
     expired token on report send).
     """
+    # Self-hosted mode: the viewer is reachable only through an SSH tunnel and
+    # still requires the per-process session token, so skip the email relay gate.
+    if os.environ.get("STRIX_VIEWER_LOCAL") == "1":
+        return True
     record = read_auth()
     if record is None:
         return False
