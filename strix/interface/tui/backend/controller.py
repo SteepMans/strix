@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import math
 import webbrowser
 from collections.abc import Awaitable, Callable
@@ -564,15 +565,34 @@ class TuiController:
                     return False
                 return True
 
-            httpd, url, token = serve(
-                self.report_state.get_run_dir(),
-                open_browser=True,
-                steer_handler=steer,
-                approval_state=approval_state,
-                approval_decide=approval_decide,
-            )
+            # Self-hosted: a fixed port (STRIX_LIVE_VIEWER_PORT) lets an SSH tunnel
+            # reach the live viewer; fall back to an ephemeral port if it is busy.
+            fixed_port = int(os.environ.get("STRIX_LIVE_VIEWER_PORT") or 0)
+            serve_kwargs = {
+                "steer_handler": steer,
+                "approval_state": approval_state,
+                "approval_decide": approval_decide,
+            }
+            try:
+                httpd, url, token = serve(
+                    self.report_state.get_run_dir(),
+                    port=fixed_port,
+                    open_browser=not fixed_port,
+                    **serve_kwargs,
+                )
+            except OSError:
+                httpd, url, token = serve(
+                    self.report_state.get_run_dir(), open_browser=False, **serve_kwargs
+                )
             self._viewer_httpd = httpd
             self.viewer_url = authorized_url(url, token)
+            url_file = os.environ.get("STRIX_LIVE_VIEWER_URL_FILE")
+            if url_file:
+                with contextlib.suppress(OSError):
+                    path = Path(url_file).expanduser()
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(self.viewer_url + "\n")
+                    path.chmod(0o600)
             self.viewer_status = "running"
             with contextlib.suppress(Exception):
                 from strix.telemetry import posthog

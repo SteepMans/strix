@@ -230,6 +230,20 @@ class GoTuiRuntime:
     def start_scan(self) -> None:
         if self.scan_task is None:
             self.scan_task = asyncio.create_task(self._run_scan())
+            # Self-hosted: with a fixed live-viewer port, open the viewer with the
+            # scan so it can be followed remotely through an SSH tunnel.
+            if os.environ.get("STRIX_LIVE_VIEWER_PORT"):
+                self._live_viewer_task = asyncio.create_task(self._auto_open_viewer())
+
+    async def _auto_open_viewer(self) -> None:
+        # Retry until the scan's report state exists (it appears shortly after start).
+        for _ in range(120):
+            await asyncio.sleep(1)
+            with contextlib.suppress(Exception):
+                result = await self.controller._open_viewer({})  # noqa: SLF001
+                if result.get("status") == "running":
+                    self.controller.notify_changed()
+                    return
 
     async def _run_scan(self) -> None:
         image = str(load_settings().runtime.image or "strix-sandbox:latest")
